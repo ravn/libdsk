@@ -500,6 +500,24 @@ dsk_err_t dsk_defgetgeom(DSK_DRIVER *self, DSK_GEOMETRY *geom)
 	if (oldrate != geom->dg_datarate)
 	{
 		dsk_err_t err2;
+		unsigned char *newbuf;
+
+		/* The format probe above may have increased geom->dg_secsize
+		 * beyond the size secbuf was allocated with (see the
+		 * dsk_malloc(geom->dg_secsize) near the top of this function).
+		 * dsk_lread() reads geom->dg_secsize bytes, so secbuf must be
+		 * grown to match before the reread -- otherwise it overflows
+		 * the heap buffer.  Reproduced on raw large-HD images with
+		 * 128-byte sectors (e.g. cpmtools z80pack-hd), where the probe
+		 * bumps dg_secsize and this reread wrote past secbuf,
+		 * corrupting the malloc heap. */
+		newbuf = dsk_realloc(secbuf, geom->dg_secsize);
+		if (newbuf == NULL)
+		{
+			dsk_free(secbuf);
+			return DSK_ERR_NOMEM;
+		}
+		secbuf = newbuf;
 
 		/* Try to reread the sector. */
 		err2 = dsk_lread(self, geom, secbuf, 0);
@@ -508,7 +526,7 @@ dsk_err_t dsk_defgetgeom(DSK_DRIVER *self, DSK_GEOMETRY *geom)
 		{
 			geom->dg_datarate = oldrate;
 		}
-	}	
+	}
 	dsk_free(secbuf);
 	return e;
 }
